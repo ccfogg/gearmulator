@@ -20,6 +20,8 @@
 #include "baseLib/filesystem.h"
 
 #include "synthLib/deviceException.h"
+#include "synthLib/os.h"
+#include "synthLib/romLoader.h"
 
 namespace novaJucePlugin
 {
@@ -43,6 +45,17 @@ namespace novaJucePlugin
 	                   .withOutput("Aux 3", juce::AudioChannelSet::stereo(), true)
 		, {}, pluginLib::initProcessorProperties())
 	{
+#if JUCE_MAC
+		const auto modulePath = synthLib::getModuleFilePath();
+		if(!modulePath.empty())
+		{
+			const auto bundleRoms = juce::File(juce::String::fromUTF8(modulePath.c_str()))
+				.getParentDirectory().getSiblingFile("Resources").getChildFile("roms");
+			if(bundleRoms.isDirectory())
+				synthLib::RomLoader::addSearchPath(bundleRoms.getFullPathName().toStdString());
+		}
+#endif
+
 		// The ROM by its file name, in the chunk this processor wrote before the framework kept the selection. A ROM
 		// that is not there keeps the one that runs
 		setFirmwareImages(findNewFirmwareImages(), {"ROM ", 1,

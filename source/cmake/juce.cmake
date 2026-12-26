@@ -150,6 +150,7 @@ macro(removeJuceDependencies targetName)
 endmacro()
 
 macro(createJucePlugin targetName productName isSynth plugin4CC binaryDataProject synthLibProject)
+	string(REPLACE " " "-" tusBundleName "${productName}")
 	set(tusLv2Uri "http://theusualsuspects.lv2/${productName}")
 	if(${ARGC} GREATER 8)
 		set(tusLv2Uri "${ARGV8}")
@@ -183,7 +184,7 @@ macro(createJucePlugin targetName productName isSynth plugin4CC binaryDataProjec
 		VST3_AUTO_MANIFEST ${TUS_CAN_RUN_BUILT_BINARIES}  # While generating a moduleinfo.json is nice, Juce does not properly package using cpack on Win/Linux
 		                                                  # and completely fails on Linux if we change the suffix to .vst3, so we skip that completely for now
 		                                                  # Writing it loads the plugin just built, a cross build goes without
-		BUNDLE_ID "com.theusualsuspects.${productName}"
+		BUNDLE_ID "com.theusualsuspects.${tusBundleName}"
 		LV2URI "${tusLv2Uri}"
 	)
 
