@@ -175,7 +175,6 @@ namespace novaJucePlugin
 				// addressed to the part buffer (this is exactly how the device dumps a part on a performance
 				// request). Sending the main alone makes the device wait for - and report - the missing ext
 				// packet, so BOTH messages keep the part buffer here.
-				msg[nova::SysexIndex::Channel] = 0x00;  // global MIDI channel
 				msg[nova::SysexIndex::Buffer] = toPart
 					? _part
 					: static_cast<uint8_t>(nova::SysexBuffer::AutoDetect);
@@ -613,6 +612,12 @@ namespace novaJucePlugin
 			return true;
 		}
 
+		// The firmware replies to an Omni request with its actual global MIDI channel in the dump header.
+		const auto channel = _msg[nova::SysexIndex::Channel];
+		if(channel < 16)
+			if(auto* p = getParameter("GlobalMidiChannel", 0))
+				p->setValueFromSynth(channel, pluginLib::Parameter::Origin::PresetChange);
+
 		// Main global dump (0x0F): recall every mapped global-page parameter. main[178..180] are
 		// checksum / side-effect bytes (they change with many unrelated params) and are NOT mapped.
 		applyGlobal("GlobalMasterTune",            nova::GlobalDumpOffset::MasterTune);            // 2
@@ -632,14 +637,7 @@ namespace novaJucePlugin
 		{
 			const size_t masterVolIdx = nova::Sysex::GlobalDataStart + nova::GlobalDumpOffset::MasterVolume;
 			if(masterVolIdx < _msg.size())
-			{
-				synthLib::SMidiEvent ev;
-				ev.source = synthLib::MidiEventSource::Editor;
-				ev.a = synthLib::M_CONTROLCHANGE;
-				ev.b = static_cast<uint8_t>(nova::MidiController::MasterVolumeLevel);
-				ev.c = _msg[masterVolIdx];
-				sendMidiEvent(ev);
-			}
+				sendCC(getGlobalMidiChannel(), static_cast<uint8_t>(nova::MidiController::MasterVolumeLevel), _msg[masterVolIdx]);
 		}
 
 		// Reset edit buffer tracking so new dumps are accepted
@@ -1425,11 +1423,10 @@ namespace novaJucePlugin
 		if(!novaParam || !novaParam->isValid())
 			return;
 
-		// Each editor edit addresses its part directly: the device runs its parts on consecutive MIDI channels
-		// (part N on channel N), so we always send on channel == part. sendNRPN/sendCC wrap the message so it
-		// bypasses the device's MidiTranslator (which only remaps incoming PLAY MIDI from the user's channel
-		// layout onto these consecutive channels). See nova::Device for the consecutive-channel setup.
-		const auto channel = part;
+		// Performance edits address the firmware's consecutive part channels. Program mode and the master
+		// volume use the global channel. sendNRPN/sendCC leave these editor addresses out of play-MIDI remapping.
+		const auto channel = !m_isPerformanceMode || novaParam->cc == nova::MidiController::MasterVolumeLevel
+			? getGlobalMidiChannel() : part;
 
 		// DelayRatio is one 13-value control. The 11 "both taps on" ratios (values 0-10) are NRPN #109
 		// selectors 96-106 and the H8 applies them live, so they take the generic packed path below and store

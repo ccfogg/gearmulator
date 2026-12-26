@@ -18,6 +18,13 @@ namespace nova
 		// 800 a second of the costly ones (pitch bend, parameter CCs), and beyond that its backlog delayed every note
 		// behind it by tens of milliseconds and more (BUG-10371).
 		constexpr uint32_t g_controllerIntervalFrames = g_samplerate / 250;
+
+		void addressToAnyChannel(synthLib::SysexBuffer& _sysex)
+		{
+			if(_sysex.size() > Sysex::HeaderSize && Sysex::isNovationHeader(_sysex.data(), _sysex.size()) &&
+				Sysex::isValidModel(_sysex[SysexIndex::Model]))
+				_sysex[SysexIndex::Channel] = static_cast<uint8_t>(SysexByte::DeviceIdOmni);
+		}
 	}
 
 	Device::Device(const synthLib::DeviceCreateParams& _params) : synthLib::Device(_params), m_hardware(_params.romData, _params.romName)
@@ -235,6 +242,9 @@ namespace nova
 		if(global.size() > masterVolIdx)
 			stageCc(static_cast<uint8_t>(MidiController::MasterVolumeLevel), global[masterVolIdx]);
 
+		for(auto& dump : m_restoreDumps)
+			addressToAnyChannel(dump.sysex);
+
 		// The restore takes over the mode keys from a switch of the editor still in progress
 		m_restorePending = true;
 		m_modeSwitchPending = false;
@@ -373,7 +383,10 @@ namespace nova
 
 				if(delivered && (!needsReaction || reacted || waitedLongEnough))
 				{
-					m_hardware.getMidi().writeMidi(m_restoreDumps[m_restoreFeedIndex++]);
+					auto& dump = m_restoreDumps[m_restoreFeedIndex++];
+					if(!needsReaction)
+						dump.a = synthLib::M_CONTROLCHANGE | m_globalMidiChannel;
+					m_hardware.getMidi().writeMidi(dump);
 					m_restoreFeedLcdMark = m_lcdChangeCount;
 					m_restoreFeedWaitSamples = 0;
 				}
@@ -491,7 +504,10 @@ namespace nova
 		// Dumps and dump requests are not timed play events; they are handled in order by pumpSysex.
 		if(!_ev.sysex.empty())
 		{
-			m_sysexQueue.push_back(_ev);
+			auto& queued = m_sysexQueue.emplace_back(_ev);
+			// The editor talks to this instance's synth even when the ROM boots on a different global MIDI channel.
+			if(queued.source == synthLib::MidiEventSource::Editor)
+				addressToAnyChannel(queued.sysex);
 			pumpSysex(_response);
 			return true;
 		}
@@ -723,10 +739,14 @@ namespace nova
 		for(size_t i = firstFromH8; i < _midiOut.size(); ++i)
 		{
 			auto& e = _midiOut[i];
+			const bool receivedDump = isDump(e);
+			if(receivedDump && e.sysex[SysexIndex::MessageType] == static_cast<uint8_t>(SysexMessageType::GlobalDump) &&
+				e.sysex[SysexIndex::Channel] < 16)
+				m_globalMidiChannel = e.sysex[SysexIndex::Channel];
 
 			// The last message of the answer being awaited: what is queued behind the request may go now. Any other
 			// dump means the answer is still coming in.
-			if(m_answerType && isDump(e))
+			if(m_answerType && receivedDump)
 			{
 				e.replyTo = m_answerRequester;
 				if(e.sysex[SysexIndex::MessageType] == m_answerType)
@@ -924,7 +944,7 @@ namespace nova
 		const auto sendCc = [this](const uint8_t _cc, const uint8_t _value)
 		{
 			synthLib::SMidiEvent e(synthLib::MidiEventSource::Editor);
-			e.a = synthLib::M_CONTROLCHANGE;
+			e.a = synthLib::M_CONTROLCHANGE | m_globalMidiChannel;
 			e.b = _cc;
 			e.c = _value;
 			m_hardware.getMidi().writeMidi(e);

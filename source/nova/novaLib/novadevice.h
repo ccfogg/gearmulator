@@ -133,6 +133,7 @@ namespace nova
 		// is transmitting its answer to a request: the firmware reads no input meanwhile, so anything sent then piles
 		// up in its 2048-byte receive ring and overruns it.
 		std::deque<synthLib::SMidiEvent> m_sysexQueue;
+		uint8_t m_globalMidiChannel = 0;	// learned from the firmware's global dump
 		uint8_t m_answerType = 0;			// message that ends the answer being awaited, 0 = none
 		synthLib::MidiEventSource m_answerRequester = synthLib::MidiEventSource::Unknown;	// who asked for it
 		uint32_t m_answerWaitSamples = 0;	// how long the firmware has been silent since it got the request
