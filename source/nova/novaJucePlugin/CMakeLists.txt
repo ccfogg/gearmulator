@@ -56,7 +56,22 @@ buildSkinHeader()
 
 juce_add_binary_data(novaJucePlugin_BinaryData SOURCES ${ASSETS} ${ASSETS_SKINS})
 
-createJucePluginWithFX(novaJucePlugin "BlueGiant" "Ts2s" "Ts2f" novaJucePlugin_BinaryData novaLib novaLib/novadevice.h nova::Device)
+option(gearmulator_NOVA_MIDI_TEST "Give the BlueGiant MIDI test build a separate plug-in identity" OFF)
+set(novaProductName "BlueGiant")
+set(novaSynthCode "Ts2s")
+set(novaEffectCode "Ts2f")
+if(gearmulator_NOVA_MIDI_TEST)
+	set(novaProductName "BlueGiant-MIDI-Test")
+	set(novaSynthCode "Bmt1")
+	set(novaEffectCode "Bmtf")
+endif()
+createJucePluginWithFX(novaJucePlugin "${novaProductName}" "${novaSynthCode}" "${novaEffectCode}" novaJucePlugin_BinaryData novaLib novaLib/novadevice.h nova::Device)
+if(APPLE AND gearmulator_NOVA_MIDI_TEST AND TARGET novaJucePlugin_VST3)
+	# Seal the bundle after JUCE has generated the VST3 manifest.
+	add_custom_command(TARGET novaJucePlugin_VST3 POST_BUILD
+		COMMAND /usr/bin/codesign --force --sign - "$<TARGET_BUNDLE_DIR:novaJucePlugin_VST3>"
+		VERBATIM)
+endif()
 if(TARGET sn2knob_convert)
 	add_dependencies(novaJucePlugin_BinaryData sn2knob_convert)
 endif()

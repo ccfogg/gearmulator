@@ -23,6 +23,9 @@ namespace nova
 	Device::Device(const synthLib::DeviceCreateParams& _params) : synthLib::Device(_params), m_hardware(_params.romData, _params.romName)
 		, m_controllerThinner(g_controllerIntervalFrames, [this](const synthLib::SMidiEvent& _ev) { writePlayMidi(_ev); })
 	{
+		// A translated MIDI event can be routed to each of the 16 MIDI channels.
+		m_translatedMidi.reserve(16);
+
 		// Default the per-part receive channels to the 1:1 mapping (part i on channel i).
 		for(uint8_t i = 0; i < Sysex::PerfPartCount; ++i)
 			m_partUserChannel[i] = i;
@@ -279,7 +282,7 @@ namespace nova
 		// every event at block start. Events arrive in offset order (host-sorted, order-preserved by the
 		// resampler); an out-of-order one simply injects at the current position.
 		auto& translator = getMidiTranslator();
-		std::vector<synthLib::SMidiEvent> translated;
+		auto& translated = m_translatedMidi;
 
 		size_t pos = 0;	// samples already processed within this block
 
@@ -327,6 +330,7 @@ namespace nova
 			for(auto& e : translated)
 				sendMidi(e, _midiOut);
 		}
+		translated.clear();
 
 		processSegment(_size - pos);
 		m_controllerThinner.flush(frameCount32());

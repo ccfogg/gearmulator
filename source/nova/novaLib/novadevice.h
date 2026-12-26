@@ -171,6 +171,9 @@ namespace nova
 		uint32_t m_lcdChangeCount = 0;		// bumped whenever the device's LCD text actually changes
 		std::string m_lcdLastText;
 
+		// Reused by process() to avoid allocating a temporary buffer in each audio block.
+		std::vector<synthLib::SMidiEvent> m_translatedMidi;
+
 		// All play MIDI goes to the H8 through here, see sendMidi
 		synthLib::MidiControllerThinner m_controllerThinner;
 	};
